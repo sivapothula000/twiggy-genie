@@ -21,6 +21,7 @@ from app.database import SessionLocal
 from app.mcp_server.dependencies import current_mcp_user
 from app.models.models import Dish, Restaurant
 from app.services.safety import validate_dish_for_user
+from mcp.server.transport_security import TransportSecuritySettings
 
 
 mcp = FastMCP(
@@ -28,6 +29,24 @@ mcp = FastMCP(
     instructions="Use preview_order before place_order. All tools require a valid Bearer token.",
     streamable_http_path="/",
     stateless_http=True,
+    transport_security=TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=[
+            "localhost",
+            "localhost:*",
+            "127.0.0.1",
+            "127.0.0.1:*",
+            "twiggy-genie-api-eg0v.onrender.com",
+            "twiggy-genie-api-eg0v.onrender.com:*",
+        ],
+        allowed_origins=[
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "http://localhost:5174",
+            "http://127.0.0.1:5174",
+            "https://twiggy-genie-lovat-two.vercel.app",
+        ],
+    ),
 )
 
 mutation_lock = RLock()
