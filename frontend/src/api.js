@@ -1,4 +1,18 @@
-const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+export function resolveApiBaseUrl(configuredUrl, mode) {
+  const url = (configuredUrl || "").trim();
+  if (url) return url.replace(/\/+$/, "");
+  if (mode !== "production") return "http://127.0.0.1:8000";
+  throw new Error(
+    "VITE_API_BASE_URL is required in production. Set it to the deployed backend URL.",
+  );
+}
+
+export const API_BASE_URL = resolveApiBaseUrl(import.meta.env.VITE_API_BASE_URL, import.meta.env.MODE);
+
+function apiUrl(path) {
+  const suffix = path.startsWith("/") ? path : `/${path}`;
+  return `${API_BASE_URL}${suffix}`;
+}
 
 export function getToken() {
   return localStorage.getItem("twiggy_token");
@@ -26,7 +40,7 @@ async function request(path, options = {}) {
   const token = getToken();
   const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
   if (token) headers.Authorization = `Bearer ${token}`;
-  const response = await fetch(`${API}${path}`, { ...options, headers });
+  const response = await fetch(apiUrl(path), { ...options, headers });
   if (response.status === 401 && getToken()) {
     clearToken();
   }
