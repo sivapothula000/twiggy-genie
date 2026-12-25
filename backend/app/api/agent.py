@@ -59,7 +59,7 @@ async def agent_chat(
     try:
         openai_tools = await discover_mcp_tools(token)
     except MCPUnavailable as exc:
-        raise HTTPException(status_code=503, detail=f"MCP service unavailable: {exc}") from exc
+        raise HTTPException(status_code=503, detail="MCP service unavailable") from exc
 
     allowed = {tool["function"]["name"] for tool in openai_tools}
     required = {"search_restaurants", "get_menu", "add_to_cart", "view_cart", "preview_order",

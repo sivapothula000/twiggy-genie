@@ -1,4 +1,7 @@
 import json
+import logging
+import re
+import traceback
 from typing import Any
 
 import httpx
@@ -11,6 +14,52 @@ from app.core.config import settings
 
 class MCPUnavailable(RuntimeError):
     pass
+
+
+logger = logging.getLogger("twiggy.mcp")
+
+SENSITIVE_PATTERNS = (
+    (re.compile(r"(?i)(authorization\s*[:=]\s*bearer\s+)[^\s,\]\)}]+"), r"\1<redacted>"),
+    (re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+"), r"\1<redacted>"),
+    (re.compile(r"(?i)(api[_-]?key|token|password|secret)\s*[:=]\s*[^\s,\]\)}]+"), r"\1=<redacted>"),
+    (re.compile(r"(?i)(postgres(?:ql)?(?:\+[^:]*)?://)[^@\s]+@[^\s]+"), r"\1<redacted>@<redacted>"),
+)
+
+
+def sanitize_mcp_diagnostic(message: Any) -> str:
+    sanitized = str(message or "")
+    for pattern, replacement in SENSITIVE_PATTERNS:
+        sanitized = pattern.sub(replacement, sanitized)
+    return sanitized[:1000]
+
+
+def flatten_exception_group(exc: BaseException) -> list[BaseException]:
+    if isinstance(exc, BaseExceptionGroup):
+        leaves = []
+        for child in exc.exceptions:
+            leaves.extend(flatten_exception_group(child))
+        return leaves or [exc]
+    return [exc]
+
+
+def log_mcp_exception(operation: str, exc: BaseException) -> list[str]:
+    leaves = flatten_exception_group(exc)
+    diagnostics = []
+    for index, leaf in enumerate(leaves, start=1):
+        message = sanitize_mcp_diagnostic(leaf)
+        diagnostics.append(f"{type(leaf).__name__}: {message}")
+        traceback_text = sanitize_mcp_diagnostic(
+            "".join(traceback.format_exception(type(leaf), leaf, leaf.__traceback__))
+        )
+        logger.error(
+            "MCP %s exception leaf %d type=%s message=%s traceback=%s",
+            operation,
+            index,
+            type(leaf).__name__,
+            message,
+            traceback_text,
+        )
+    return diagnostics
 
 
 def mcp_tool_to_openai(tool) -> dict:
@@ -45,15 +94,18 @@ async def discover_mcp_tools(token: str):
         "Authorization": f"Bearer {token}",
         "Accept": "application/json, text/event-stream",
     }
+    logger.info("MCP tool discovery starting url=%s", sanitize_mcp_diagnostic(settings.mcp_url))
     async with httpx.AsyncClient(headers=headers, timeout=10) as client:
         try:
             async with streamable_http_client(settings.mcp_url, http_client=client) as (read, write, _):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     tools = await session.list_tools()
+                    logger.info("MCP tool discovery succeeded count=%d", len(tools.tools))
                     return [mcp_tool_to_openai(tool) for tool in tools.tools]
-        except Exception as exc:
-            raise MCPUnavailable(str(exc)) from exc
+        except BaseException as exc:
+            log_mcp_exception("tool discovery", exc)
+            raise MCPUnavailable("MCP service unavailable") from exc
 
 
 async def invoke_mcp_tool(token: str, name: str, arguments: dict):
@@ -61,24 +113,20 @@ async def invoke_mcp_tool(token: str, name: str, arguments: dict):
         "Authorization": f"Bearer {token}",
         "Accept": "application/json, text/event-stream",
     }
+    logger.info("MCP tool invocation starting tool=%s", name)
     async with httpx.AsyncClient(headers=headers, timeout=15) as client:
         try:
             async with streamable_http_client(settings.mcp_url, http_client=client) as (read, write, _):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     result = await session.call_tool(name, arguments)
+                    logger.info("MCP tool invocation completed tool=%s is_error=%s", name, result.isError)
                     return parse_mcp_text(result)
         except MCPUnavailable:
             raise
         except BaseException as exc:
-            if isinstance(exc, BaseExceptionGroup):
-                leaves = []
-                for leaf in exc.exceptions:
-                    leaves.append(str(leaf))
-                detail = "; ".join(leaves) or "MCP TaskGroup failed"
-            else:
-                detail = str(exc)
-            raise MCPUnavailable(detail) from exc
+            log_mcp_exception(f"tool invocation ({name})", exc)
+            raise MCPUnavailable("MCP tool execution failed") from exc
 
 
 async def llm_chat(messages: list[dict], tools: list[dict]) -> dict:
