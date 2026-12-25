@@ -13,6 +13,11 @@ class Settings(BaseSettings):
     dataset_dir: str = str((Path(__file__).resolve().parents[3] / "dataset").resolve())
     delivery_speed_kmh: float = 30.0
     order_transition_seconds: int = 60
+    llm_provider: str = "openai-compatible"
+    llm_base_url: str = "https://api.openai.com/v1"
+    llm_api_key: str | None = None
+    llm_model: str = "gpt-4o-mini"
+    mcp_url: str = "http://127.0.0.1:8000/mcp/"
 
     @field_validator("jwt_secret")
     @classmethod

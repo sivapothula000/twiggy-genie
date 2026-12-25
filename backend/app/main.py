@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from app.api.auth import router
 from app.api.commerce import router as commerce_router
+from app.api.agent import router as agent_router
 from app.core.config import settings
 from app.database import engine
 from app.database import Base
@@ -12,6 +13,11 @@ from sqlalchemy import text
 import sqlite3
 import asyncio
 from app.services.lifecycle import advance_due_orders
+from app.mcp_server.server import mcp, mcp_http_app
+from app.mcp_server.auth import authenticated_user_id
+from app.mcp_server.dependencies import authenticate_bearer
+from fastapi.responses import JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
 
 
 def migrate_phase2(db_engine):
@@ -65,6 +71,14 @@ def copy_phase1_confirmations(db_engine):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # FastMCP session managers are single-run objects. Rebuild the mounted MCP
+    # application for each FastAPI app lifespan, including TestClient restarts.
+    mcp._session_manager = None
+    rebuilt_mcp_app = mcp.streamable_http_app()
+    for route in app.routes:
+        if getattr(route, "path", None) == "/mcp":
+            route.app = rebuilt_mcp_app
+            break
     migrate_phase2(engine)
     Base.metadata.create_all(bind=engine)
     copy_phase1_confirmations(engine)
@@ -86,15 +100,49 @@ async def lifespan(app: FastAPI):
             await asyncio.sleep(min(settings.order_transition_seconds, 5))
 
     task = asyncio.create_task(simulator())
-    yield
-    stop.set()
-    task.cancel()
-    try:
-        await task
-    except asyncio.CancelledError:
-        pass
+    async with mcp.session_manager.run():
+        yield
+        stop.set()
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(title="TWIGGY GENIE", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:5174",
+        "http://127.0.0.1:5174",
+    ],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
+
+@app.middleware("http")
+async def mcp_bearer_auth(request, call_next):
+    if request.url.path == "/mcp" or request.url.path.startswith("/mcp/"):
+        try:
+            user_id = authenticate_bearer(request.headers.get("authorization"))
+        except Exception as exc:
+            status_code = getattr(exc, "status_code", 401)
+            detail = getattr(exc, "detail", "Unauthorized")
+            return JSONResponse(status_code=status_code, content={"detail": detail})
+        token = authenticated_user_id.set(user_id)
+        try:
+            return await call_next(request)
+        finally:
+            authenticated_user_id.reset(token)
+    return await call_next(request)
+
+
 app.include_router(router)
 app.include_router(commerce_router)
+app.include_router(agent_router)
+app.mount("/mcp", mcp_http_app)

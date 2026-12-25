@@ -1,2 +1,15 @@
-PHASE1_AUDIT_REPORT.md
-PHASE2_AUDIT_REPORT.md
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+node_modules/
+dist/
+build/
+*.db
+*.sqlite
+*.sqlite3
+.DS_Store
