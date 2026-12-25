@@ -11,12 +11,28 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 1440
     dataset_dir: str = str((Path(__file__).resolve().parents[3] / "dataset").resolve())
+    delivery_speed_kmh: float = 30.0
+    order_transition_seconds: int = 60
 
     @field_validator("jwt_secret")
     @classmethod
     def validate_jwt_secret(cls, value: str) -> str:
         if value in ("", "replace-with-a-long-random-secret") or len(value) < 32:
             raise ValueError("JWT_SECRET must be set and contain at least 32 characters")
+        return value
+
+    @field_validator("delivery_speed_kmh")
+    @classmethod
+    def validate_delivery_speed(cls, value: float) -> float:
+        if value <= 0:
+            raise ValueError("DELIVERY_SPEED_KMH must be greater than zero")
+        return value
+
+    @field_validator("order_transition_seconds")
+    @classmethod
+    def validate_transition_seconds(cls, value: int) -> int:
+        if value <= 0:
+            raise ValueError("ORDER_TRANSITION_SECONDS must be greater than zero")
         return value
 
 

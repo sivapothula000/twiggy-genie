@@ -111,6 +111,9 @@ class Order(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     total: Mapped[float] = mapped_column(Float)
     status: Mapped[str] = mapped_column(String(30), default="placed")
+    delivery_eta_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    confirmation_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    next_transition_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(timezone.utc))
     user: Mapped["User"] = relationship(back_populates="orders")
     items: Mapped[list["OrderItem"]] = relationship(back_populates="order", cascade="all, delete-orphan")
@@ -131,6 +134,22 @@ class OrderItem(Base):
 class OrderConfirmation(Base):
     __tablename__ = "order_confirmations"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), unique=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"), nullable=True, unique=True)
     confirmation_code: Mapped[str] = mapped_column(String(100), unique=True)
+    cart_snapshot: Mapped[list] = mapped_column(JSON)
+    cart_fingerprint: Mapped[str] = mapped_column(String(64))
+    total: Mapped[float] = mapped_column(Float)
+    delivery_eta_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    used: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(timezone.utc))
     order: Mapped["Order"] = relationship(back_populates="confirmation")
+
+
+class OrderStatusHistory(Base):
+    __tablename__ = "order_status_history"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), index=True)
+    status: Mapped[str] = mapped_column(String(30))
+    changed_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(timezone.utc))

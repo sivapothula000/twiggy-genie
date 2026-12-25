@@ -7,6 +7,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from app.database import Base, get_db
 from app.models import models as _models
+from app.services.seed import seed_database
+from app.core.config import settings
 
 
 @pytest.fixture()
@@ -16,6 +18,11 @@ def client(tmp_path, monkeypatch):
     engine = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False})
     TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     Base.metadata.create_all(bind=engine)
+    seed_db = TestingSession()
+    try:
+        seed_database(seed_db, settings.dataset_dir)
+    finally:
+        seed_db.close()
 
     def override_get_db():
         db = TestingSession()
