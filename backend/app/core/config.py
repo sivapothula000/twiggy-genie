@@ -18,6 +18,21 @@ class Settings(BaseSettings):
     llm_api_key: str | None = None
     llm_model: str = "gpt-4o-mini"
     mcp_url: str = "http://127.0.0.1:8000/mcp/"
+    cors_origins: str = (
+        "http://localhost:5173,"
+        "http://127.0.0.1:5173,"
+        "http://localhost:5174,"
+        "http://127.0.0.1:5174,"
+        "https://twiggy-genie-lovat-two.vercel.app"
+    )
+
+    @property
+    def allowed_cors_origins(self) -> list[str]:
+        required_production_origin = "https://twiggy-genie-lovat-two.vercel.app"
+        origins = [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+        if required_production_origin not in origins:
+            origins.append(required_production_origin)
+        return origins
 
     @field_validator("jwt_secret")
     @classmethod
